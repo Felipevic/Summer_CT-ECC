@@ -1,0 +1,3 @@
+﻿mezcla,dogbone,metodo_calibracion,image_width_mm,image_width_px_mediano,desplazamiento_px_mediano,um_por_pixel,pares_validos,pares_detectados,cv_desplazamiento,estado_calibracion
+(1),(1)_DB1,ancho_imagen_asumido,5.0,1280.0,,3.90625,,,,ok
+(1),(1)_DB3,ancho_imagen_asumido,5.0,1280.0,,3.90625,,,,ok

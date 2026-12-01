@@ -1,0 +1,7 @@
+inference-sdk
+pandas
+openpyxl
+matplotlib
+opencv-python
+pillow
+scikit-image

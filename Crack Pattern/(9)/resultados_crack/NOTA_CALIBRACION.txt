@@ -1,0 +1,22 @@
+Resultados de crack pattern
+===========================
+
+La inferencia de Roboflow se ejecuto sobre las imagenes de esta mezcla.
+El ancho en pixeles proviene de la mascara de segmentacion mediante distancia al esqueleto.
+
+ESCALA USADA
+- Se volvio a la escala anterior: 5.0 mm asociados al ancho de la imagen.
+- Conversion usada por Dogbone: um/px = image_width_mm * 1000 / image_width_px.
+- El avance de 5 mm entre fotos se usa como posicion longitudinal, no para aumentar la escala.
+- La calibracion por registro entre fotos se descarto para los resultados principales porque aumento demasiado los anchos.
+- Las columnas en pixeles no dependen de esta calibracion.
+- Los conteos usan todas las fotos observadas y no se normalizan a 20 fotos.
+- Las predicciones repetidas con la misma imagen e indice se cuentan una sola vez.
+- El ratio de area es la suma de area_mascara_px2 dividida por el area total de las imagenes analizadas.
+- El ratio nominal de ensayo usa 100 mm por la altura fisica mediana de la imagen para cada Dogbone.
+- Sin los poligonos originales no es posible unir mascaras diferentes que se solapen espacialmente.
+
+Calibracion por Dogbone:
+mezcla dogbone   metodo_calibracion  image_width_mm  image_width_px_mediano  desplazamiento_px_mediano  um_por_pixel  pares_validos  pares_detectados  cv_desplazamiento estado_calibracion
+   (9) (9)_DB1 ancho_imagen_asumido             5.0                  1280.0                        NaN       3.90625            NaN               NaN                NaN                 ok
+   (9) (9)_DB2 ancho_imagen_asumido             5.0                  1280.0                        NaN       3.90625            NaN               NaN                NaN                 ok

@@ -1,0 +1,4 @@
+﻿mezcla,dogbone,n_fotos,n_fotos_con_grieta,n_grietas,n_fotos_sin_grieta,grietas_por_foto,porcentaje_fotos_con_grieta,grietas_por_foto_con_grieta
+(8),(8)_DB1,20,8,10,12,0.5,40.0,1.25
+(8),(8)_DB2,22,7,21,15,0.9545454545454546,31.818181818181817,3.0
+(8),(8)_DB3,20,6,18,14,0.9,30.0,3.0
