@@ -2,10 +2,13 @@
 
 ## 1. Instalar dependencias
 
-Usa `python -m pip` para no mezclar instalaciones de Python:
+En VS Code, selecciona **Python 3.14 (64-bit)** y abre una terminal nueva.
+Desde la carpeta `Crack Pattern`, comprueba la versión e instala las dependencias.
+El script llama a la API REST de Roboflow directamente.
 
 ```powershell
-python -m pip install -U -r requirements.txt
+python --version
+python -m pip install -r requirements.txt
 ```
 
 ## 2. Configurar la API key
@@ -14,6 +17,12 @@ En PowerShell:
 
 ```powershell
 $env:ROBOFLOW_API_KEY="TU_API_KEY"
+```
+
+Comprueba la clave y el workflow con una sola imagen sintética:
+
+```powershell
+python crack.py --check-api
 ```
 
 ## 3. Verificar carpetas detectadas
@@ -146,9 +155,8 @@ mascaras o poligonos en una futura inferencia.
 
 ## Nota sobre el workflow actual
 
-El workflow `ecc-cracks-v2-logic` ya fue corregido en Roboflow y funciona con
-el script. Si alguna vez quieres saltarte el workflow y usar un modelo directo,
-puedes pasar `--model-id`:
+El script usa `ecc-cracks-v2-logic` de forma predeterminada. Puedes usar un
+modelo directo pasando `--model-id`:
 
 ```powershell
 python crack.py --model-id "TU_MODELO/VERSION" --image-width-mm 5 --output resultados_crack

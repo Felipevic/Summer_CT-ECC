@@ -1,22 +1,42 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
+from urllib.parse import quote, quote_plus, urlsplit
 
-import cv2
-import matplotlib.pyplot as plt
-import numpy as np
-import pandas as pd
-from inference_sdk import InferenceHTTPClient
-from skimage.morphology import skeletonize
+try:
+    import cv2
+    import matplotlib.pyplot as plt
+    import numpy as np
+    import pandas as pd
+    import requests
+    from skimage.morphology import skeletonize
+except ModuleNotFoundError as exc:
+    if __name__ != "__main__":
+        raise
+    raise SystemExit(
+        f"Falta el módulo {exc.name} en Python {sys.version.split()[0]}. "
+        "En la terminal del intérprete seleccionado en VS Code, ejecuta "
+        "python -m pip install -r requirements.txt."
+    ) from None
 
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"}
+RESULT_DIRECTORY_NAMES = {"resultados_crack", "resultados_crack_global"}
+ROBOFLOW_TIMEOUT = (10, 120)
+
+
+class RoboflowHTTPError(RuntimeError):
+    def __init__(self, status_code: int, detail: str) -> None:
+        self.status_code = status_code
+        super().__init__(f"Roboflow HTTP {status_code}: {detail}")
 
 
 @dataclass(frozen=True)
@@ -38,14 +58,21 @@ def discover_dogbone_images(
     step_mm: float,
     span_positions: bool,
     dogbone_length_mm: float,
+    output_dir: Path | None = None,
 ) -> list[ImageItem]:
-    image_paths = sorted(
-        [path for path in input_root.rglob("*") if path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS],
-        key=lambda path: natural_sort_key(str(path.relative_to(input_root))),
-    )
     grouped: dict[Path, list[Path]] = {}
-    for image_path in image_paths:
-        grouped.setdefault(image_path.parent, []).append(image_path)
+    for folder_name, subfolders, filenames in os.walk(input_root):
+        folder = Path(folder_name)
+        subfolders[:] = [
+            name for name in subfolders
+            if name.casefold() not in RESULT_DIRECTORY_NAMES
+            and folder / name != output_dir
+            and not (folder == output_dir and name.casefold() == "histogramas")
+        ]
+        for filename in filenames:
+            image_path = folder / filename
+            if image_path.suffix.lower() in IMAGE_EXTENSIONS and image_path.is_file():
+                grouped.setdefault(folder, []).append(image_path)
 
     items: list[ImageItem] = []
     for folder, folder_images in sorted(grouped.items(), key=lambda pair: natural_sort_key(str(pair[0]))):
@@ -71,7 +98,8 @@ def discover_dogbone_images(
 
 
 def read_image_size(image_path: Path) -> tuple[int, int]:
-    image = cv2.imread(str(image_path))
+    data = np.frombuffer(image_path.read_bytes(), dtype=np.uint8)
+    image = cv2.imdecode(data, cv2.IMREAD_COLOR) if data.size else None
     if image is None:
         raise ValueError(f"No se pudo leer la imagen: {image_path}")
     height, width = image.shape[:2]
@@ -94,39 +122,96 @@ def mm_per_pixel_for_image(
     return image_height_mm / height_px
 
 
-def make_client(api_key: str, api_url: str) -> InferenceHTTPClient:
-    return InferenceHTTPClient(api_url=api_url, api_key=api_key)
+def encode_image(image: Path | np.ndarray) -> str:
+    if isinstance(image, Path):
+        data = image.read_bytes()
+    else:
+        ok, encoded = cv2.imencode(".jpg", image)
+        if not ok:
+            raise ValueError("No se pudo codificar la imagen sintética.")
+        data = encoded.tobytes()
+    return base64.b64encode(data).decode("ascii")
+
+
+def read_roboflow_response(response: requests.Response) -> dict[str, Any]:
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if not 200 <= response.status_code < 300:
+        detail = response.reason
+        if isinstance(body, dict):
+            detail = body.get("message") or body.get("detail") or detail
+        raise RoboflowHTTPError(response.status_code, str(detail))
+    if not isinstance(body, dict):
+        raise ValueError("Roboflow no devolvió un objeto JSON válido.")
+    return body
+
+
+def unwrap_workflow_images(value: Any) -> Any:
+    if isinstance(value, dict):
+        if value.get("type") == "base64" and "value" in value:
+            return value["value"]
+        return {key: unwrap_workflow_images(child) for key, child in value.items()}
+    if isinstance(value, list):
+        return [unwrap_workflow_images(item) for item in value]
+    return value
 
 
 def run_roboflow(
-    client: InferenceHTTPClient,
-    image_path: Path,
-    workspace: str,
-    workflow_id: str,
-    model_id: str | None,
-    confidence: float,
-    iou_threshold: float,
-    max_detections: int,
-    class_agnostic_nms: bool,
-    use_cache: bool,
-    workflow_version_id: str | None,
-) -> Any:
-    if model_id:
-        return client.infer(str(image_path), model_id=model_id)
+    image: Path | np.ndarray,
+    args: argparse.Namespace,
+    api_key: str,
+) -> dict[str, Any] | list[dict[str, Any]]:
+    base_url = args.api_url.rstrip("/")
+    headers = {"Authorization": f"Bearer {api_key}"}
+    # Conservar el transporte anterior de la clave para servidores personalizados.
+    serverless = urlsplit(base_url).hostname == "serverless.roboflow.com"
+    image_base64 = encode_image(image)
+    if args.model_id:
+        project, separator, version = args.model_id.partition("/")
+        if not separator or not project or not version or "/" in version:
+            raise ValueError("--model-id debe tener el formato proyecto/versión.")
+        endpoint = f"{base_url}/{quote(project, safe='')}/{quote(version, safe='')}"
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        parameters = {"format": "json"}
+        if not serverless:
+            parameters["api_key"] = api_key
+        response = requests.post(
+            endpoint, params=parameters, data=image_base64, headers=headers,
+            timeout=ROBOFLOW_TIMEOUT, allow_redirects=False,
+        )
+        return read_roboflow_response(response)
 
-    return client.run_workflow(
-        workspace_name=workspace,
-        workflow_id=workflow_id,
-        images={"image": str(image_path)},
-        parameters={
-            "confidence": confidence,
-            "iou_threshold": iou_threshold,
-            "max_detections": max_detections,
-            "class_agnostic_nms": class_agnostic_nms,
+    workspace = quote(args.workspace, safe="")
+    workflow = quote(args.workflow_id, safe="")
+    payload = {
+        "inputs": {
+            "image": {"type": "base64", "value": image_base64},
+            "confidence": args.confidence,
+            "iou_threshold": args.iou_threshold,
+            "max_detections": args.max_detections,
+            "class_agnostic_nms": args.class_agnostic_nms,
         },
-        use_cache=use_cache,
-        workflow_version_id=workflow_version_id,
+        "use_cache": not args.no_cache,
+    }
+    if not serverless:
+        payload["api_key"] = api_key
+    if args.workflow_version_id is not None:
+        payload["workflow_version_id"] = args.workflow_version_id
+    response = requests.post(
+        f"{base_url}/{workspace}/workflows/{workflow}", json=payload, headers=headers,
+        timeout=ROBOFLOW_TIMEOUT, allow_redirects=False,
     )
+    outputs = read_roboflow_response(response).get("outputs")
+    if not isinstance(outputs, list) or not all(isinstance(output, dict) for output in outputs):
+        raise ValueError("Roboflow no devolvió una lista de resultados del workflow.")
+    return unwrap_workflow_images(outputs)
+
+
+def format_processing_error(exc: Exception, api_key: str) -> str:
+    message = str(exc) or type(exc).__name__
+    return message.replace(quote_plus(api_key), "[clave oculta]").replace(api_key, "[clave oculta]")
 
 
 def is_prediction_list(value: Any) -> bool:
@@ -553,15 +638,41 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bins", type=int, default=20, help="Número de bins de los histogramas.")
     parser.add_argument("--limit", type=int, default=None, help="Procesa solo las primeras N imágenes.")
     parser.add_argument("--save-json", action="store_true", help="Guarda la respuesta cruda de Roboflow por imagen.")
-    parser.add_argument("--dry-run", action="store_true", help="Solo lista cuántas imágenes se procesarían.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Solo lista cuántas imágenes se procesarían.")
+    mode.add_argument("--check-api", action="store_true", help="Prueba Roboflow con una imagen sintética.")
     parser.add_argument("--stop-on-error", action="store_true", help="Detiene el proceso ante el primer error.")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.bins < 1:
+        parser.error("--bins debe ser mayor que cero.")
+    if args.limit is not None and args.limit < 0:
+        parser.error("--limit debe ser mayor o igual a cero.")
+    return args
 
 
 def main() -> None:
     args = parse_args()
+    api_key = (args.api_key or "").strip()
+    if not args.dry_run and not api_key:
+        raise SystemExit(
+            "Falta ROBOFLOW_API_KEY. Configura la clave de Roboflow en esta sesión de PowerShell."
+        )
+
+    if args.check_api:
+        target = args.model_id or f"{args.workspace}/{args.workflow_id}"
+        try:
+            result = run_roboflow(np.zeros((640, 640, 3), dtype=np.uint8), args, api_key)
+            if not result:
+                raise ValueError("Roboflow devolvió una respuesta vacía.")
+        except Exception as exc:
+            raise SystemExit(f"Falló la prueba de {target}: {format_processing_error(exc, api_key)}") from None
+        print(f"API de Roboflow verificada con una imagen sintética: {target}")
+        return
+
     input_root = args.input.resolve()
     output_dir = args.output.resolve()
+    if not input_root.is_dir():
+        raise SystemExit(f"La carpeta de imágenes no existe o no es un directorio: {input_root}")
 
     items = discover_dogbone_images(
         input_root=input_root,
@@ -569,6 +680,7 @@ def main() -> None:
         step_mm=args.position_step_mm,
         span_positions=args.span_positions,
         dogbone_length_mm=args.dogbone_length_mm,
+        output_dir=output_dir,
     )
     selected_items = list(batched(items, args.limit))
 
@@ -584,14 +696,12 @@ def main() -> None:
     if args.dry_run:
         return
 
-    if not args.api_key:
-        raise SystemExit(
-            "Falta la API key. En PowerShell usa: $env:ROBOFLOW_API_KEY='TU_API_KEY' "
-            "o pasa --api-key TU_API_KEY."
-        )
+    if not selected_items:
+        raise SystemExit("No hay fotos seleccionadas para procesar.")
 
-    client = make_client(api_key=args.api_key, api_url=args.api_url)
     rows: list[dict[str, Any]] = []
+    failed_images = 0
+    last_error = ""
 
     for counter, item in enumerate(selected_items, start=1):
         print(f"[{counter}/{len(selected_items)}] {item.path}")
@@ -603,26 +713,17 @@ def main() -> None:
                 image_width_mm=args.image_width_mm,
                 image_height_mm=args.image_height_mm,
             )
-            result = run_roboflow(
-                client=client,
-                image_path=item.path,
-                workspace=args.workspace,
-                workflow_id=args.workflow_id,
-                model_id=args.model_id,
-                confidence=args.confidence,
-                iou_threshold=args.iou_threshold,
-                max_detections=args.max_detections,
-                class_agnostic_nms=args.class_agnostic_nms,
-                use_cache=not args.no_cache,
-                workflow_version_id=args.workflow_version_id,
-            )
+            result = run_roboflow(item.path, args, api_key)
             if args.save_json:
                 save_json(result, output_dir, item.path, input_root)
 
             predictions = flatten_predictions(result)
             if predictions:
-                for prediction_index, prediction in enumerate(predictions):
-                    rows.append(prediction_to_row(item, prediction, prediction_index, input_root, scale))
+                image_rows = [
+                    prediction_to_row(item, prediction, prediction_index, input_root, scale)
+                    for prediction_index, prediction in enumerate(predictions)
+                ]
+                rows.extend(image_rows)
             else:
                 scalar_rows = scalar_widths_to_rows(item, result, input_root, scale)
                 if scalar_rows:
@@ -634,17 +735,25 @@ def main() -> None:
                     row["error"] = "Roboflow no devolvio predicciones ni campos de ancho reconocibles"
                     rows.append(row)
         except Exception as exc:
-            if args.stop_on_error:
-                raise
+            failed_images += 1
+            last_error = format_processing_error(exc, api_key)
+            auth_failed = isinstance(exc, RoboflowHTTPError) and exc.status_code in {401, 403}
+            if args.stop_on_error or auth_failed:
+                raise SystemExit(f"Error al procesar {item.path}: {last_error}") from None
             row = build_base_row(item, item.path, input_root)
             row["indice_prediccion"] = None
             row["mm_por_pixel"] = scale
-            row["error"] = str(exc)
+            row["error"] = last_error
             rows.append(row)
+
+    if failed_images == len(selected_items):
+        raise SystemExit(f"Ninguna foto se pudo procesar. Último error: {last_error}")
 
     measurements = pd.DataFrame(rows)
     summarize_results(measurements, output_dir)
     generate_histograms(measurements, output_dir, args.bins)
+    if failed_images:
+        print(f"Fotos con errores de procesamiento: {failed_images}/{len(selected_items)}")
     print(f"Resultados guardados en: {output_dir}")
 
 
