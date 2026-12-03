@@ -1,0 +1,8 @@
+path: C:/Users/felip/OneDrive/Escritorio/Magister/Summer_CT-ECC/Crack Pattern/202630/dataset
+train: C:/Users/felip/OneDrive/Escritorio/Magister/Summer_CT-ECC/Crack Pattern/202630/dataset/train/images
+val: C:/Users/felip/OneDrive/Escritorio/Magister/Summer_CT-ECC/Crack Pattern/202630/dataset/valid/images
+test: C:/Users/felip/OneDrive/Escritorio/Magister/Summer_CT-ECC/Crack Pattern/202630/dataset/test/images
+nc: 2
+names:
+- '3'
+- Crack

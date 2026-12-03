@@ -1,6 +1,3 @@
-/dataset/
-/runs/
-/outputs/
 /.venv/
 /__pycache__/
 /yolo11*-seg.pt

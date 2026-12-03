@@ -1,0 +1,20 @@
+train:
+- WIN_20240913_15_05_27_Pro_jpg.rf.09739ce7745b50f2b87c5b649963bc31.jpg
+- WIN_20240913_15_05_27_Pro_jpg.rf.5af7d268e2b0e09c7ef981e5feddbdbe.jpg
+- WIN_20240913_15_05_27_Pro_jpg.rf.6193f7b53293c67ff393d8b4e5d72046.jpg
+- WIN_20240913_15_05_57_Pro_jpg.rf.5739ec1c485bd2f69bb20fe0eeaa4bd8.jpg
+- WIN_20240913_15_05_57_Pro_jpg.rf.8ae6437200c5d682c6aa77ff7c40c33d.jpg
+- WIN_20240913_15_05_57_Pro_jpg.rf.9aac2d787a246467bd3279cef9bd1fd4.jpg
+- WIN_20240913_15_06_23_Pro_jpg.rf.13181b20c02c4ec5ac586a71783a35cc.jpg
+- WIN_20240913_15_06_23_Pro_jpg.rf.24cad73fd9cf5030cb08d34980aaf096.jpg
+val:
+- WIN_20240913_15_08_40_Pro_jpg.rf.cb43f15d54dd553e3c49b3481bcc4204.jpg
+- WIN_20240913_15_09_53_Pro_jpg.rf.4aac521e4aeeec181971dc232e2b20f9.jpg
+- WIN_20240913_15_11_45_Pro_jpg.rf.39569e265ccd350bc1d9ef5dd9a32a74.jpg
+- WIN_20240913_17_03_27_Pro_jpg.rf.f1cc294be60b5acd585c77f9f4bfbe42.jpg
+test:
+- WIN_20240913_15_12_36_Pro_jpg.rf.e143d36c8cef3c84093d06b704b8d534.jpg
+- WIN_20240913_15_13_13_Pro_jpg.rf.a61cf6f8c56e218805bfef1ed1536a88.jpg
+- WIN_20240913_17_20_23_Pro_jpg.rf.d39e750f236b8bbb9a79d87ac5a7f824.jpg
+- WIN_20240916_12_23_07_Pro_jpg.rf.bf07b37acad9533784dece860fc8fe1d.jpg
+- WIN_20240923_12_56_50_Pro_jpg.rf.3a1f30c0b65f1ddf7a723138cb282b11.jpg
