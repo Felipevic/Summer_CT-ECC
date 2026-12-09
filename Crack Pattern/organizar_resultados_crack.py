@@ -1173,7 +1173,7 @@ def main() -> None:
     parser.add_argument(
         "--calibration-mode",
         choices=["image-width", "step-registration"],
-        default="image-width",
+        default=None,
         help="image-width reproduce la escala anterior; step-registration usa el avance entre fotos.",
     )
     parser.add_argument("--image-width-mm", type=float, default=5.0, help="Ancho real asociado a la imagen completa.")
@@ -1181,13 +1181,33 @@ def main() -> None:
     parser.add_argument("--test-length-mm", type=float, default=100.0, help="Largo nominal de ensayo para el ratio de area.")
     parser.add_argument("--min-shift-px", type=float, default=200.0)
     parser.add_argument("--max-shift-px", type=float, default=1200.0)
+    parser.add_argument("--reference-csv", type=Path, help="Referencias manuales sobre las máscaras locales.")
     args = parser.parse_args()
 
     if args.test_length_mm <= 0:
         parser.error("--test-length-mm debe ser mayor que cero")
 
     global_dir = args.global_dir.resolve()
+    crack_dir = Path(__file__).resolve().parent
+    protected = (crack_dir / "202610").resolve()
+    if global_dir.is_relative_to(protected) or Path.cwd().resolve().is_relative_to(protected):
+        parser.error("202610 es de solo lectura. Indica --global-dir fuera de 202610.")
     raw_measurements = read_csv(global_dir / "mediciones_crack.csv")
+    if "ruta_mascara" in raw_measurements.columns:
+        from organizar_resultados_local import organize_local
+
+        if not global_dir.is_relative_to((crack_dir / "202630").resolve()):
+            parser.error("Las salidas locales de --global-dir deben quedar dentro de 202630.")
+        if args.calibration_mode:
+            parser.error("Las mediciones locales se organizan en píxeles.")
+        try:
+            organize_local(global_dir, raw_measurements, args.reference_csv)
+        except (OSError, ValueError) as exc:
+            parser.exit(1, f"Error: {exc}\n")
+        return
+    if args.reference_csv:
+        parser.error("--reference-csv requiere mediciones locales con máscaras.")
+    args.calibration_mode = args.calibration_mode or "image-width"
     if args.calibration_mode == "step-registration":
         calibration = registration_calibration_table(
             measurements=raw_measurements,
