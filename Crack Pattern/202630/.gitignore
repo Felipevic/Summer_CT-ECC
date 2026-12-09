@@ -1,3 +1,8 @@
 /.venv/
-/__pycache__/
+__pycache__/
 /yolo11*-seg.pt
+/derived/
+/runs/
+/outputs/*
+!/outputs/smoke_test/
+*.cache

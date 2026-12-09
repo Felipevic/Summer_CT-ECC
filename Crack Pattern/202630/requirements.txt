@@ -1,4 +1,8 @@
 ultralytics==8.4.226
 pyyaml==6.0.2
 torch==2.10.0
+torchvision==0.25.0
 opencv-python==4.10.0.84
+pandas
+openpyxl
+scikit-image
