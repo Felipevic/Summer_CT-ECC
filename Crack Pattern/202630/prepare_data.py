@@ -17,6 +17,8 @@ import cv2
 import numpy as np
 import yaml
 
+from local_paths import output_path
+
 ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "dataset"
 DATA_YAML = DATA_DIR / "data.yaml"
@@ -277,11 +279,8 @@ def prepare(
         validate_dataset(Dataset(classes, splits), exclude_invalid_train=exclude_invalid_train)
         if dry_run:
             return
-        paths = {
-            split: (destination / splits[split].relative_to(root)).as_posix() if split in splits else None
-            for split in SPLIT_NAMES
-        }
-        config = {"path": destination.as_posix(), **paths, "nc": len(classes), "names": classes}
+        paths = {split: folder.relative_to(root).as_posix() for split, folder in splits.items()}
+        config = {**paths, "nc": len(classes), "names": classes}
         original_yaml.write_text(
             yaml.safe_dump(config, sort_keys=False, allow_unicode=True), encoding="utf-8"
         )
@@ -300,8 +299,8 @@ def main() -> None:
         help="Excluye pares inválidos de train solo al crear una nueva copia local.",
     )
     args = parser.parse_args()
-    destination = args.dataset_dir.resolve()
     try:
+        destination = output_path(args.dataset_dir)
         if destination.exists():
             if args.zip or args.exclude_invalid_train or args.names:
                 raise ValueError(f"Ya existe {destination}. Para otra copia, indica --dataset-dir.")

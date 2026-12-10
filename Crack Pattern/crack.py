@@ -17,7 +17,7 @@ try:
     import numpy as np
     import pandas as pd
     import requests
-    from skimage.morphology import skeletonize
+    from crack_measurement import width_from_mask
 except ModuleNotFoundError as exc:
     if __name__ != "__main__":
         raise
@@ -309,27 +309,7 @@ def width_from_polygon(
 
     mask = np.zeros((image_height, image_width), dtype=np.uint8)
     cv2.fillPoly(mask, [points], 1)
-    mask_bool = mask.astype(bool)
-    if not mask_bool.any():
-        return {}
-
-    skeleton = skeletonize(mask_bool)
-    if not skeleton.any():
-        return {}
-
-    distance = cv2.distanceTransform(mask, cv2.DIST_L2, 5)
-    local_widths = distance[skeleton] * 2.0
-    if local_widths.size == 0:
-        return {}
-
-    return {
-        "metodo_ancho": "mascara_distancia",
-        "ancho_grieta_media_px": float(np.mean(local_widths)),
-        "ancho_grieta_mediana_px": float(np.median(local_widths)),
-        "ancho_grieta_max_px": float(np.max(local_widths)),
-        "area_mascara_px2": float(mask_bool.sum()),
-        "longitud_esqueleto_px": float(skeleton.sum()),
-    }
+    return width_from_mask(mask)
 
 
 def width_from_bbox(prediction: dict[str, Any]) -> dict[str, float | str | None]:
