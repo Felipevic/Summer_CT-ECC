@@ -70,7 +70,9 @@ foreach ($run in 'vicente_yolo11n_1024', 'vicente_yolo11s_1024') {
 }
 ```
 
-Los reportes quedan en `outputs/evaluation/<corrida>/{val,test,independent}/`. El mAP usa un piso de confianza de 0,001. El umbral operativo maximiza F2 en validación con coincidencia uno a uno a IoU de máscara ≥ 0,50. Si ningún umbral logra un positivo verdadero, se registra F2 = 0 y se utiliza 0,25. El recall fino usa las instancias de referencia cuyo ancho mediano sobre el esqueleto es ≤ 4 px y queda vacío si la partición carece de estas instancias. El test histórico de cinco fotos es preliminar.
+Los reportes quedan en `outputs/evaluation/<corrida>/{val,test,independent}/`. El mAP usa un piso de confianza de 0,001. El umbral operativo maximiza F2 en validación con coincidencia uno a uno a IoU de máscara ≥ 0,50. Con `--min-precision 0.50`, solo participan los umbrales con aciertos y precisión de al menos 50 %. Si ninguno cumple, se guarda el barrido y `operating_point` queda vacío. En el modo por defecto, si ningún umbral logra un acierto se utiliza 0,25 con F2 = 0. Las superposiciones muestran aciertos en verde, falsos positivos en rojo y referencias omitidas con un contorno celeste. El recall fino usa las referencias cuyo ancho mediano sobre el esqueleto es ≤ 4 px y queda vacío cuando no hay referencias finas. El test histórico de cinco fotos es preliminar.
+
+El [checkpoint YOLO11s evaluado y su umbral](artifacts/yolo11s-ecc/README.md) incluyen los comandos para reproducir la comparación entre resoluciones y la prueba histórica.
 
 `derived/ecc-v4-crack/independent_pending.csv` contiene las rutas exactas, hashes y nombres esperados para la prueba de 98 fotos únicas. Para incorporar sus anotaciones, prepara un directorio bajo `202630` con `<sha256>.txt` en formato YOLO-seg de una clase y una lista separada de hashes de fondos confirmados. Después genera una copia nueva y aplica el umbral ya congelado:
 

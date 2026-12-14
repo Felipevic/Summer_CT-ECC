@@ -57,20 +57,21 @@ def prediction_events(instances, references):
         if matched is not None:
             unused.remove(matched)
         yield {"prediction_index": index, "confidence": score, "tp": int(matched is not None),
-               "fine_tp": int(matched is not None and references[matched][3])}
+               "fine_tp": int(matched is not None and references[matched][3]), "reference_index": matched}
 
 
 def summarize(threshold, tp, fp, fine_tp, total, fine_total) -> dict:
     precision = tp / (tp + fp) if tp + fp else 0.0
     recall = tp / total if total else 0.0
     denominator = 4 * precision + recall
-    return {"threshold": threshold, "tp": tp, "fp": fp, "references": total, "fine_references": fine_total,
+    return {"threshold": threshold, "tp": tp, "fp": fp, "fn": total - tp,
+            "references": total, "fine_references": fine_total,
             "fine_tp": fine_tp, "precision": precision, "recall": recall,
             "f2": 5 * precision * recall / denominator if denominator else 0.0,
             "fine_recall": fine_tp / fine_total if fine_total else None}
 
 
-def threshold_table(events, total, fine_total):
+def threshold_table(events, total, fine_total, min_precision: float | None = None):
     grouped = {}
     for event in events:
         score = event["confidence"]
@@ -88,7 +89,12 @@ def threshold_table(events, total, fine_total):
         fp += counts[1]
         fine_tp += counts[2]
         table.append(summarize(score, tp, fp, fine_tp, total, fine_total))
-    best = max(table, key=lambda row: (row["f2"], row["recall"], row["threshold"]))
+    eligible = table
+    if min_precision is not None:
+        eligible = [row for row in table if row["tp"] and row["precision"] >= min_precision]
+    best = max(eligible, key=lambda row: (row["f2"], row["recall"], row["threshold"]), default=None)
+    if best is None:
+        return table, None
     if best["f2"] == 0:
         best = next(row for row in table if row["threshold"] == 0.25)
     return table, best
@@ -136,6 +142,9 @@ def evaluate(args) -> None:
         threshold = float(frozen["threshold"])
         if not AP_CONF <= threshold <= 1:
             raise ValueError("Umbral congelado fuera del intervalo del protocolo.")
+        min_precision = frozen.get("min_precision")
+    else:
+        min_precision = args.min_precision
     device = select_device(args.device)
     output.mkdir(parents=True, exist_ok=False)
     metrics = model.val(data=str(data_yaml), split=split, imgsz=args.imgsz, batch=args.batch, workers=0,
@@ -143,7 +152,7 @@ def evaluate(args) -> None:
                         plots=False, save_json=False)
     report = {**protocol, "checkpoint": str(weights), "data": str(data_yaml), "split": split,
               "partition": partition, "images": len(pairs), "mask_ap50": float(metrics.seg.map50),
-              "mask_ap50_95": float(metrics.seg.map)}
+              "mask_ap50_95": float(metrics.seg.map), "min_precision": min_precision}
 
     events = []
     photo_rows = []
@@ -160,10 +169,14 @@ def evaluate(args) -> None:
                            "fine_references": sum(ref[3] for ref in references)})
         events.extend({"image": rel.as_posix(), **event} for event in prediction_events(instances, references))
     if split == "val":
-        table, selected = threshold_table(events, total, fine_total)
+        table, selected = threshold_table(events, total, fine_total, min_precision)
+        write_csv(output / "threshold_sweep.csv", table, list(table[0]))
+        if selected is None:
+            write_csv(output / "images.csv", photo_rows, list(photo_rows[0]))
+            write_json(output / "metrics.json", {**report, "operating_point": None})
+            print(f"Ningún umbral alcanza precisión ≥ {min_precision:.1%} con aciertos; {output}")
+            return
         threshold = selected["threshold"]
-        write_csv(output / "threshold_sweep.csv", table, list(selected))
-        write_json(output / "threshold.json", {**protocol, "threshold": threshold, "validation": selected})
     else:
         accepted = [row for row in events if row["confidence"] >= threshold]
         tp = sum(row["tp"] for row in accepted)
@@ -175,7 +188,7 @@ def evaluate(args) -> None:
     for event in events:
         if event["confidence"] >= threshold:
             by_photo.setdefault(event["image"], {})[event["prediction_index"]] = event
-    for image_path, _ in pairs:
+    for image_path, label in pairs:
         rel = image_path.relative_to(images)
         if not args.overlays and rel.as_posix() not in by_photo:
             continue
@@ -191,14 +204,24 @@ def evaluate(args) -> None:
             write_png(mask_path, mask.astype(np.uint8) * 255)
             exported.append({**selected_instances[index], "mask": mask_path.relative_to(output).as_posix()})
             if args.overlays:
-                image[mask] = (image[mask] // 2) + np.array([0, 127, 0], dtype=np.uint8)
+                tint = (0, 127, 0) if selected_instances[index]["tp"] else (0, 0, 127)
+                image[mask] = image[mask] // 2 + np.array(tint, dtype=np.uint8)
         if args.overlays:
+            matched = {row["reference_index"] for row in selected_instances.values()}
+            for index, (_, mask, _, _) in enumerate(reference_masks(label, image.shape[:2])):
+                if index not in matched:
+                    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                    cv2.drawContours(image, contours, -1, (255, 205, 0), 1)
             write_png(output / "overlays" / rel.parent / f"{rel.name}.png", image)
     if len(exported) != selected["tp"] + selected["fp"]:
         raise ValueError("El número de máscaras exportadas no coincide con las detecciones evaluadas.")
     write_csv(output / "images.csv", photo_rows, list(photo_rows[0]))
-    write_csv(output / "predictions.csv", exported, ["image", "prediction_index", "confidence", "tp", "fine_tp", "mask"])
+    write_csv(output / "predictions.csv", exported,
+              ["image", "prediction_index", "confidence", "tp", "fine_tp", "reference_index", "mask"])
     write_json(output / "metrics.json", {**report, "operating_point": selected})
+    if split == "val":
+        write_json(output / "threshold.json", {**protocol, "threshold": threshold,
+                                               "min_precision": min_precision, "validation": selected})
     print(f"{partition}: máscara mAP50={report['mask_ap50']:.4f}; mAP50–95={report['mask_ap50_95']:.4f}; {output}")
 
 
@@ -211,6 +234,8 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=2)
     parser.add_argument("--device", choices=("cuda:0", "cpu"), default="cuda:0")
     parser.add_argument("--threshold", type=Path, help="Archivo threshold.json congelado en validación para test.")
+    parser.add_argument("--min-precision", type=float,
+                        help="Precisión mínima en (0, 1] para elegir el umbral con --split val.")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--overlays", action="store_true")
     args = parser.parse_args()
@@ -218,6 +243,8 @@ def main() -> None:
         parser.error("Revisa --imgsz y --batch.")
     if args.threshold and args.split == "val":
         parser.error("El umbral se selecciona en val; --threshold se usa en test.")
+    if args.min_precision is not None and (args.split != "val" or not 0 < args.min_precision <= 1):
+        parser.error("--min-precision requiere --split val y un valor en (0, 1].")
     try:
         evaluate(args)
     except (OSError, ValueError, RuntimeError) as exc:
