@@ -1,0 +1,29 @@
+{
+  "checkpoint_sha256": "5836cc19d969f31e115301e537c53eeb7435d4b489fea789c704d9b898748a7f",
+  "validation_sha256": "acc449e1cb86ca60c3a1f0640275b2c5bbcebb16444509d5633f0de5cd39c946",
+  "imgsz": 1024,
+  "mask_iou": 0.5,
+  "fine_median_width_px_max": 4.0,
+  "ap_conf_floor": 0.001,
+  "checkpoint": "C:\\Users\\vicen\\OneDrive\\Desktop\\Summer_CT-ECC\\Crack Pattern\\202630\\runs\\segment\\vicente_yolo11s_cross_attention_1024\\weights\\best-mask.pt",
+  "data": "C:\\Users\\vicen\\OneDrive\\Desktop\\Summer_CT-ECC\\Crack Pattern\\202630\\derived\\ecc-v4-crack\\data.yaml",
+  "split": "val",
+  "partition": "val",
+  "images": 22,
+  "mask_ap50": 0.5625573652469157,
+  "mask_ap50_95": 0.26360541051982567,
+  "min_precision": 0.5,
+  "operating_point": {
+    "threshold": 0.16539041697978973,
+    "tp": 142,
+    "fp": 118,
+    "fn": 98,
+    "references": 240,
+    "fine_references": 0,
+    "fine_tp": 0,
+    "precision": 0.5461538461538461,
+    "recall": 0.5916666666666667,
+    "f2": 0.5819672131147541,
+    "fine_recall": null
+  }
+}

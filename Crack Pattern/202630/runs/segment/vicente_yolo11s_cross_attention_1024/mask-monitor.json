@@ -1,0 +1,22 @@
+{
+  "epoch": 68,
+  "best_mask_ap50_95": 0.26492,
+  "best_mask_epoch": 62,
+  "last_meaningful_improvement_epoch": 48,
+  "consecutive_regressing_windows": 0,
+  "stop_reason": "mask_ap_plateau",
+  "metrics": {
+    "metrics/mAP50-95(M)": 0.24311,
+    "val/seg_loss": 1.46737,
+    "train/seg_loss": 1.43667
+  },
+  "criteria": {
+    "minimum_epoch": 40,
+    "mask_ap_patience_epochs": 20,
+    "minimum_absolute_mask_ap_gain": 0.003,
+    "regression_window_epochs": 5,
+    "required_consecutive_regressions": 3,
+    "minimum_absolute_mask_ap_drop": 0.02,
+    "minimum_relative_validation_seg_loss_rise": 0.03
+  }
+}

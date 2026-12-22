@@ -58,6 +58,24 @@ Para continuar la misma corrida interrumpida, usa su `last.pt` que conserva el o
 
 Cada corrida escribe `weights/best.pt`, `weights/last.pt`, `results.csv`, `args.yaml` y `provenance.json` bajo `runs/segment/<corrida>/`. Para compartir el modelo usa `best.pt` de la corrida completa y acompáñalo con `args.yaml`, `provenance.json`, `results.csv`, el YAML y manifiesto de datos, y los reportes de evaluación.
 
+### Variante con atención cruzada P4/P5
+
+`--cross-attention` activa la fusión experimental en la capa 12. P4 aporta las consultas y P5 a su resolución original aporta las claves y valores. El bloque aplica atención multicabeza, conexiones residuales, `LayerNorm` y un MLP. Luego concatena el mapa P4 resultante con P5 ampliado, conservando las dimensiones de salida de la capa. Se transfieren los pesos compatibles del inicializador y el bloque nuevo se ajusta durante el entrenamiento. [Implementación](cross_attention.py)
+
+```powershell
+$run = 'vicente_yolo11s_cross_attention_1024'
+& $python .\train.py --data $data --model-size s --cross-attention --imgsz 1024 --batch 2 --epochs 150 --workers 2 --run-name $run
+if ($LASTEXITCODE) { throw 'Fallo el entrenamiento con atencion cruzada.' }
+$weights = ".\runs\segment\$run\weights\best.pt"
+& $python .\evaluate.py --data $data --weights $weights --split val --imgsz 1024 --min-precision 0.50
+```
+
+`--resume` recupera la arquitectura desde el checkpoint. Los checkpoints de la variante se abren con `evaluate.py` e `infer.py` desde el repositorio, que incluye la clase de la capa. Para usar el umbral durante la inferencia, selecciona el `threshold.json` obtenido con ese peso en validación. Para comparar la variante con YOLO11s-seg, usa el mismo inicializador, las mismas particiones, la misma resolución y el mismo criterio de evaluación.
+
+En la prueba CUDA con PyTorch 2.10.0, el *backend* de atención eficiente en memoria avisó que el cálculo de gradientes puede variar entre corridas con la misma semilla.
+
+La corrida `vicente_yolo11s_cross_attention_1024` se detuvo en la época 68. El [checkpoint de la época 62](runs/segment/vicente_yolo11s_cross_attention_1024/weights/best-mask.pt) logró 26,36 % de mAP50–95 de máscara en validación. En las cinco fotos de prueba obtuvo 21 aciertos y 35 falsos positivos, frente a 21 y 46 del modelo base. La carpeta de [evaluación](outputs/evaluation/vicente_yolo11s_cross_attention_1024) contiene los umbrales, métricas, máscaras, superposiciones y curvas. El [monitor](outputs/monitoring/entrenar_cross_attention.py) registra el criterio de parada y guarda el mejor checkpoint según mAP de máscara.
+
 ## Evaluar y congelar el umbral
 
 ```powershell

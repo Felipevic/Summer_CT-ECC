@@ -88,6 +88,8 @@ def train(args, data_yaml: Path, dataset) -> None:
     import ultralytics
     from ultralytics.utils.downloads import attempt_download_asset
 
+    from cross_attention import CrossAttentionTrainer
+
     identity = dataset_identity(data_yaml, dataset)
     device = select_device()
     torch.cuda.reset_peak_memory_stats()
@@ -109,7 +111,8 @@ def train(args, data_yaml: Path, dataset) -> None:
         provenance.setdefault("resumes", []).append(
             {"completed_epoch": completed, "checkpoint_sha256": sha256(weights), "code_revision": git_output("rev-parse", "HEAD")})
         write_json(provenance_file, provenance)
-        model.train(resume=True, data=str(data_yaml), device=device, save_dir=str(run_dir))
+        trainer = CrossAttentionTrainer if model.model.yaml.get("ecc_cross_attention") else None
+        model.train(trainer=trainer, resume=True, data=str(data_yaml), device=device, save_dir=str(run_dir))
     else:
         run_dir = output_path(RUNS / args.run_name)
         if run_dir.exists():
@@ -119,12 +122,15 @@ def train(args, data_yaml: Path, dataset) -> None:
         else:
             weights = Path(attempt_download_asset(str(output_path(ROOT / f"yolo11{args.model_size}-seg.pt")))).resolve()
         model = load_segment_model(weights, args.model_size)
+        use_cross_attention = args.cross_attention or model.model.yaml.get("ecc_cross_attention", False)
+        trainer = CrossAttentionTrainer if use_cross_attention else None
         run_dir.mkdir(parents=True, exist_ok=False)
         provenance_file = run_dir / "provenance.json"
         provenance = {
             "code_revision": git_output("rev-parse", "HEAD"),
             "code_changes": git_output("status", "--porcelain"),
             "dataset_yaml": str(data_yaml), "dataset": identity, "model_size": args.model_size,
+            "cross_attention": use_cross_attention,
             "initial_weights": str(weights), "initial_sha256": sha256(weights),
             "initial_source": "local" if args.initial_weights else "Ultralytics official release",
             "device": torch.cuda.get_device_name(0), "runtime_cuda": torch.version.cuda,
@@ -134,7 +140,7 @@ def train(args, data_yaml: Path, dataset) -> None:
         }
         write_json(provenance_file, provenance)
         model.train(
-            data=str(data_yaml), device=device, batch=args.batch, imgsz=args.imgsz,
+            trainer=trainer, data=str(data_yaml), device=device, batch=args.batch, imgsz=args.imgsz,
             epochs=args.epochs, patience=30, seed=SEED, deterministic=True, amp=True,
             degrees=15.0, scale=0.3, fliplr=0.5, flipud=0.5, mosaic=0.5,
             close_mosaic=min(15, max(0, args.epochs - 1)), hsv_h=0.015, hsv_s=0.3, hsv_v=0.3,
@@ -164,11 +170,14 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=0)
     parser.add_argument("--fraction", type=float, default=1.0)
     parser.add_argument("--run-name", default=RUN_NAME)
+    parser.add_argument("--cross-attention", action="store_true", help="Activa atención cruzada P4/P5 en una corrida nueva.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--initial-weights", type=Path, help="Checkpoint YOLO11-seg para una corrida nueva.")
     mode.add_argument("--resume", type=Path, help="last.pt de una corrida interrumpida.")
     mode.add_argument("--dry-run", action="store_true", help="Valida datos sin cargar el modelo.")
     args = parser.parse_args()
+    if args.resume and args.cross_attention:
+        parser.error("--resume recupera la arquitectura del checkpoint. Omite --cross-attention.")
     if (args.epochs < 1 or args.imgsz < 32 or args.imgsz % 32 or args.batch < 1
             or args.workers < 0 or not 0 < args.fraction <= 1):
         parser.error("Revisa --epochs, --imgsz, --batch, --workers y --fraction.")
